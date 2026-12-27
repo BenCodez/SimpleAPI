@@ -25,8 +25,14 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      - name: Install loopback MQTT test broker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mosquitto
+          test -x /usr/sbin/mosquitto
+
       - name: Build with Maven
-        run: mvn -B -f SimpleAPI/pom.xml package
+        run: mvn -B -f SimpleAPI/pom.xml -Dsimpleapi.mqtt.broker=/usr/sbin/mosquitto package
 
       - name: Verify legacy Connector/J fallback TLS
         run: mvn -B -f SimpleAPI/pom.xml -Plegacy-mysql-tls-test -Dtest=MariaDbFallbackTlsTest test
