@@ -12,11 +12,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Loopback broker restart regression. Run with -Dsimpleapi.mqtt.broker=/path/to/mosquitto. */
+/** Loopback broker restart regression. Run with -Dsimpleapi.mqtt.broker=/path/to/mosquitto (2.x or later). */
 class MqttServerCommRecoveryTest {
 	@TempDir Path directory;
 
@@ -24,10 +26,9 @@ class MqttServerCommRecoveryTest {
 	void brokerRestartRestoresBidirectionalSubscriptions() throws Exception {
 		String executable = System.getProperty("simpleapi.mqtt.broker");
 		Assumptions.assumeTrue(executable != null && !executable.isBlank(), "ephemeral mosquitto not configured");
+		requireLoopbackBrokerVersion(executable);
 		int port = freePort();
-		Path config = directory.resolve("mosquitto.conf");
-		Files.writeString(config, "listener " + port + " 127.0.0.1\nallow_anonymous true\n");
-		Process broker = startBroker(executable, config);
+		Process broker = startBroker(executable, port);
 		try {
 			awaitPort(broker, port, Duration.ofSeconds(5));
 			try (MqttServerComm first = new MqttServerComm("recovery-first", "tcp://127.0.0.1:" + port, null, null);
@@ -51,7 +52,7 @@ class MqttServerCommRecoveryTest {
 				assertTrue(broker.waitFor(5, TimeUnit.SECONDS));
 				awaitDisconnected(first, Duration.ofSeconds(5));
 				awaitDisconnected(second, Duration.ofSeconds(5));
-				broker = startBroker(executable, config);
+				broker = startBroker(executable, port);
 				awaitPort(broker, port, Duration.ofSeconds(5));
 				awaitConnected(first, Duration.ofSeconds(10));
 				awaitConnected(second, Duration.ofSeconds(10));
@@ -65,8 +66,27 @@ class MqttServerCommRecoveryTest {
 		}
 	}
 
-	private Process startBroker(String executable, Path config) throws IOException {
-		return new ProcessBuilder(executable, "-c", config.toString())
+	// Mosquitto 2+ binds the command-line listener to loopback only without a config file.
+	// Verify the version first: older Mosquitto versions bind all interfaces in this mode.
+	private void requireLoopbackBrokerVersion(String executable) throws Exception {
+		Path outputFile = directory.resolve("mosquitto-version.log");
+		Process version = new ProcessBuilder(executable, "-h").redirectErrorStream(true)
+				.redirectOutput(outputFile.toFile()).start();
+		try {
+			assertTrue(version.waitFor(5, TimeUnit.SECONDS), "MQTT broker version command did not finish");
+			Matcher match = Pattern.compile("(?m)^mosquitto version (\\d+)\\.").matcher(Files.readString(outputFile));
+			assertTrue(match.find() && Integer.parseInt(match.group(1)) >= 2,
+					"MQTT recovery test requires Mosquitto 2 or later for loopback-only operation");
+		} finally {
+			if (version.isAlive()) {
+				version.destroyForcibly();
+				assertTrue(version.waitFor(5, TimeUnit.SECONDS), "MQTT broker version command did not exit");
+			}
+		}
+	}
+
+	private Process startBroker(String executable, int port) throws IOException {
+		return new ProcessBuilder(executable, "-p", Integer.toString(port))
 				.redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(directory.resolve("mosquitto.log").toFile()))
 				.start();
