@@ -29,7 +29,7 @@ class MqttServerCommRecoveryTest {
 		Files.writeString(config, "listener " + port + " 127.0.0.1\nallow_anonymous true\n");
 		Process broker = startBroker(executable, config);
 		try {
-			awaitPort(port, Duration.ofSeconds(5));
+			awaitPort(broker, port, Duration.ofSeconds(5));
 			try (MqttServerComm first = new MqttServerComm("recovery-first", "tcp://127.0.0.1:" + port, null, null);
 					MqttServerComm second = new MqttServerComm("recovery-second", "tcp://127.0.0.1:" + port, null, null)) {
 				CountDownLatch firstReceived = new CountDownLatch(1);
@@ -52,7 +52,7 @@ class MqttServerCommRecoveryTest {
 				awaitDisconnected(first, Duration.ofSeconds(5));
 				awaitDisconnected(second, Duration.ofSeconds(5));
 				broker = startBroker(executable, config);
-				awaitPort(port, Duration.ofSeconds(5));
+				awaitPort(broker, port, Duration.ofSeconds(5));
 				awaitConnected(first, Duration.ofSeconds(10));
 				awaitConnected(second, Duration.ofSeconds(10));
 				awaitExchange(first, second, "after", firstAfter, secondAfter, Duration.ofSeconds(10));
@@ -104,12 +104,22 @@ class MqttServerCommRecoveryTest {
 		try (ServerSocket socket = new ServerSocket(0)) { return socket.getLocalPort(); }
 	}
 
-	private static void awaitPort(int port, Duration timeout) throws Exception {
+	private void awaitPort(Process broker, int port, Duration timeout) throws Exception {
 		long deadline = System.nanoTime() + timeout.toNanos();
 		while (System.nanoTime() < deadline) {
+			if (!broker.isAlive()) {
+				throw new IOException("MQTT broker exited with status " + broker.exitValue() + ": " + brokerOutput());
+			}
 			try (java.net.Socket socket = new java.net.Socket("127.0.0.1", port)) { return; }
 			catch (IOException ignored) { Thread.sleep(25); }
 		}
-		throw new IOException("broker did not open loopback port " + port);
+		throw new IOException("broker did not open loopback port " + port + ": " + brokerOutput());
+	}
+
+	private String brokerOutput() throws IOException {
+		Path log = directory.resolve("mosquitto.log");
+		if (!Files.exists(log)) return "no broker output";
+		String output = Files.readString(log);
+		return output.substring(Math.max(0, output.length() - 4096));
 	}
 }
