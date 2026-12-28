@@ -34,6 +34,9 @@ public abstract class SocketServer extends Thread {
 
 	private ServerSocket server;
 
+	/** The accepted connection being read, so close() can end it. */
+	private Socket client;
+
 	public SocketServer(String threadName, String host, int port, EncryptionHandler handle, boolean debug) {
 		super(threadName);
 		this.host = host;
@@ -81,6 +84,9 @@ public abstract class SocketServer extends Thread {
 				if (server != null) {
 					server.close();
 				}
+				if (client != null) {
+					client.close();
+				}
 			} catch (IOException e) {
 				e.printStackTrace();
 			}
@@ -96,8 +102,13 @@ public abstract class SocketServer extends Thread {
 	@Override
 	public void run() {
 		while (running) {
-			try {
-				Socket socket = server.accept();
+			try (Socket socket = server.accept()) {
+				synchronized (lifecycleLock) {
+					if (!running) {
+						return;
+					}
+					client = socket;
+				}
 				socket.setSoTimeout(5000);
 				DataInputStream dis = new DataInputStream(socket.getInputStream());
 
@@ -110,10 +121,10 @@ public abstract class SocketServer extends Thread {
 				}
 
 				JsonEnvelope env = JsonEnvelopeCodec.decode(decrypted);
+				if (!running) {
+					return;
+				}
 				onReceive(env);
-
-				dis.close();
-				socket.close();
 			} catch (EOFException e) {
 				logger("Error occurred while receiving socket message, enable debug to see more: " + e.getMessage());
 				if (debug) {
@@ -121,7 +132,7 @@ public abstract class SocketServer extends Thread {
 				}
 			} catch (Exception ex) {
 				if (!running) {
-					// close() ends a blocked accept() by closing the socket.
+					// close() ends a blocked accept() or read by closing the socket.
 					return;
 				}
 				logger("Error occurred while receiving socket message");

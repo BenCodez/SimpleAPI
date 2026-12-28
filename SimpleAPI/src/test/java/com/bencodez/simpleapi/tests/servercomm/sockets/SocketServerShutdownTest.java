@@ -82,6 +82,45 @@ class SocketServerShutdownTest {
 	}
 
 	@Test
+	void closingDropsAConnectionThatWasAlreadyAccepted() throws Exception {
+		reset();
+		int port = freePort();
+		RecordingServer server = new RecordingServer(port);
+		try (Socket client = new Socket(HOST, port)) {
+			client.setSoTimeout(2000);
+			DataOutputStream output = new DataOutputStream(client.getOutputStream());
+			// Half a message keeps the server inside its read.
+			output.writeByte(0);
+			output.flush();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!isReading(server) && System.nanoTime() < deadline) Thread.sleep(5);
+			assertTrue(isReading(server), "the connection must be accepted before the close");
+
+			server.close();
+			server.join(2000);
+
+			assertFalse(server.isAlive(), "close must not wait for the read timeout");
+			assertEquals(1, RecordingServer.received.getCount());
+			assertEquals(List.of(), RecordingServer.LOGS);
+			try {
+				assertEquals(-1, client.getInputStream().read(), "the client connection must be closed");
+			} catch (java.net.SocketException reset) {
+				// A reset also means that the server dropped the connection.
+			}
+		} finally {
+			server.close();
+			server.join(6000);
+		}
+	}
+
+	private static boolean isReading(Thread server) {
+		for (StackTraceElement frame : server.getStackTrace()) {
+			if (frame.getMethodName().equals("readUTF")) return true;
+		}
+		return false;
+	}
+
+	@Test
 	void unreadableMessageIsStillReportedAndTheServerRecovers() throws Exception {
 		reset();
 		int port = freePort();
