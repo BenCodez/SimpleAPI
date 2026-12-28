@@ -29,7 +29,13 @@ public abstract class SocketServer extends Thread {
 
 	private volatile boolean running = true;
 
+	/** Orders close() against a rebind, so a closed server never holds the port again. */
+	private final Object lifecycleLock = new Object();
+
 	private ServerSocket server;
+
+	/** The accepted connection being read, so close() can end it. */
+	private Socket client;
 
 	public SocketServer(String threadName, String host, int port, EncryptionHandler handle, boolean debug) {
 		super(threadName);
@@ -54,26 +60,36 @@ public abstract class SocketServer extends Thread {
 			close();
 			return;
 		}
-		try {
-			server.close();
-			server = new ServerSocket();
-			server.bind(new InetSocketAddress(host, port));
-		} catch (Exception e) {
-			logger("Failed to restart server socket on " + host + ":" + port);
-			e.printStackTrace();
+		synchronized (lifecycleLock) {
+			if (!running) {
+				return;
+			}
+			try {
+				server.close();
+				server = new ServerSocket();
+				server.bind(new InetSocketAddress(host, port));
+			} catch (Exception e) {
+				logger("Failed to restart server socket on " + host + ":" + port);
+				e.printStackTrace();
+			}
 		}
 
 		restartCount++;
 	}
 
 	public void close() {
-		try {
-			running = false;
-			if (server != null) {
-				server.close();
+		synchronized (lifecycleLock) {
+			try {
+				running = false;
+				if (server != null) {
+					server.close();
+				}
+				if (client != null) {
+					client.close();
+				}
+			} catch (IOException e) {
+				e.printStackTrace();
 			}
-		} catch (IOException e) {
-			e.printStackTrace();
 		}
 	}
 
@@ -86,8 +102,13 @@ public abstract class SocketServer extends Thread {
 	@Override
 	public void run() {
 		while (running) {
-			try {
-				Socket socket = server.accept();
+			try (Socket socket = server.accept()) {
+				synchronized (lifecycleLock) {
+					if (!running) {
+						return;
+					}
+					client = socket;
+				}
 				socket.setSoTimeout(5000);
 				DataInputStream dis = new DataInputStream(socket.getInputStream());
 
@@ -100,16 +121,20 @@ public abstract class SocketServer extends Thread {
 				}
 
 				JsonEnvelope env = JsonEnvelopeCodec.decode(decrypted);
+				if (!running) {
+					return;
+				}
 				onReceive(env);
-
-				dis.close();
-				socket.close();
 			} catch (EOFException e) {
 				logger("Error occurred while receiving socket message, enable debug to see more: " + e.getMessage());
 				if (debug) {
 					e.printStackTrace();
 				}
 			} catch (Exception ex) {
+				if (!running) {
+					// close() ends a blocked accept() or read by closing the socket.
+					return;
+				}
 				logger("Error occurred while receiving socket message");
 				ex.printStackTrace();
 				restartServer();
