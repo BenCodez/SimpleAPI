@@ -29,6 +29,9 @@ public abstract class SocketServer extends Thread {
 
 	private volatile boolean running = true;
 
+	/** Orders close() against a rebind, so a closed server never holds the port again. */
+	private final Object lifecycleLock = new Object();
+
 	private ServerSocket server;
 
 	public SocketServer(String threadName, String host, int port, EncryptionHandler handle, boolean debug) {
@@ -54,26 +57,33 @@ public abstract class SocketServer extends Thread {
 			close();
 			return;
 		}
-		try {
-			server.close();
-			server = new ServerSocket();
-			server.bind(new InetSocketAddress(host, port));
-		} catch (Exception e) {
-			logger("Failed to restart server socket on " + host + ":" + port);
-			e.printStackTrace();
+		synchronized (lifecycleLock) {
+			if (!running) {
+				return;
+			}
+			try {
+				server.close();
+				server = new ServerSocket();
+				server.bind(new InetSocketAddress(host, port));
+			} catch (Exception e) {
+				logger("Failed to restart server socket on " + host + ":" + port);
+				e.printStackTrace();
+			}
 		}
 
 		restartCount++;
 	}
 
 	public void close() {
-		try {
-			running = false;
-			if (server != null) {
-				server.close();
+		synchronized (lifecycleLock) {
+			try {
+				running = false;
+				if (server != null) {
+					server.close();
+				}
+			} catch (IOException e) {
+				e.printStackTrace();
 			}
-		} catch (IOException e) {
-			e.printStackTrace();
 		}
 	}
 
@@ -110,6 +120,10 @@ public abstract class SocketServer extends Thread {
 					e.printStackTrace();
 				}
 			} catch (Exception ex) {
+				if (!running) {
+					// close() ends a blocked accept() by closing the socket.
+					return;
+				}
 				logger("Error occurred while receiving socket message");
 				ex.printStackTrace();
 				restartServer();
