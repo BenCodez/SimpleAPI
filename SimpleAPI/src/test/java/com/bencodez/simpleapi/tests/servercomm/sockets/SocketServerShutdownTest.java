@@ -137,7 +137,30 @@ class SocketServerShutdownTest {
 				RecordingServer.received.await(50, TimeUnit.MILLISECONDS);
 			}
 			assertEquals(0, RecordingServer.received.getCount(), "the server must keep receiving after a bad message");
-			assertTrue(RecordingServer.LOGS.contains("Error occurred while receiving socket message"));
+			assertTrue(RecordingServer.LOGS.stream()
+					.anyMatch(line -> line.startsWith("Error occurred while receiving socket message")));
+		} finally {
+			server.close();
+			server.join(5000);
+		}
+		assertFalse(server.isAlive());
+	}
+
+	@Test
+	void manyBadMessagesNeverCloseTheListener() throws Exception {
+		reset();
+		int port = freePort();
+		RecordingServer server = new RecordingServer(port);
+		try {
+			// More than the restart limit. Every connect must succeed, so the listener is never rebound either.
+			for (int i = 0; i < 20; i++) {
+				send(port, "not an envelope");
+			}
+			send(port, JsonEnvelopeCodec.encode(JsonEnvelope.builder("test").build()));
+
+			assertTrue(RecordingServer.received.await(10, TimeUnit.SECONDS), "a good message must still arrive");
+			assertTrue(server.isAlive());
+			assertEquals(20, RecordingServer.LOGS.size(), "every bad message is reported once: " + RecordingServer.LOGS);
 		} finally {
 			server.close();
 			server.join(5000);

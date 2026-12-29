@@ -1,7 +1,6 @@
 package com.bencodez.simpleapi.servercomm.sockets;
 
 import java.io.DataInputStream;
-import java.io.EOFException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -102,42 +101,58 @@ public abstract class SocketServer extends Thread {
 	@Override
 	public void run() {
 		while (running) {
-			try (Socket socket = server.accept()) {
-				synchronized (lifecycleLock) {
-					if (!running) {
-						return;
-					}
-					client = socket;
-				}
-				socket.setSoTimeout(5000);
-				DataInputStream dis = new DataInputStream(socket.getInputStream());
-
-				String raw = dis.readUTF();
-				String decrypted = encryptionHandler != null ? encryptionHandler.decrypt(raw) : raw;
-
-				if (debug) {
-					logger("Debug: Socket Receiving Raw Bytes: " + decrypted.getBytes(StandardCharsets.UTF_8).length);
-					logger("Debug: Socket Receiving: " + decrypted);
-				}
-
-				JsonEnvelope env = JsonEnvelopeCodec.decode(decrypted);
-				if (!running) {
-					return;
-				}
-				onReceive(env);
-			} catch (EOFException e) {
-				logger("Error occurred while receiving socket message, enable debug to see more: " + e.getMessage());
-				if (debug) {
-					e.printStackTrace();
-				}
+			Socket socket;
+			try {
+				socket = server.accept();
 			} catch (Exception ex) {
 				if (!running) {
-					// close() ends a blocked accept() or read by closing the socket.
+					// close() ends a blocked accept() by closing the listener.
 					return;
 				}
-				logger("Error occurred while receiving socket message");
+				logger("Error occurred while accepting a socket connection");
 				ex.printStackTrace();
 				restartServer();
+				continue;
+			}
+			// The listener works, so only failures in a row count towards giving up.
+			restartCount = 0;
+			receive(socket);
+		}
+	}
+
+	/** Reads one message. A failure here only ends this connection, never the listener. */
+	private void receive(Socket accepted) {
+		try (Socket socket = accepted) {
+			synchronized (lifecycleLock) {
+				if (!running) {
+					return;
+				}
+				client = socket;
+			}
+			socket.setSoTimeout(5000);
+			DataInputStream dis = new DataInputStream(socket.getInputStream());
+
+			String raw = dis.readUTF();
+			String decrypted = encryptionHandler != null ? encryptionHandler.decrypt(raw) : raw;
+
+			if (debug) {
+				logger("Debug: Socket Receiving Raw Bytes: " + decrypted.getBytes(StandardCharsets.UTF_8).length);
+				logger("Debug: Socket Receiving: " + decrypted);
+			}
+
+			JsonEnvelope env = JsonEnvelopeCodec.decode(decrypted);
+			if (!running) {
+				return;
+			}
+			onReceive(env);
+		} catch (Exception ex) {
+			if (!running) {
+				// close() ends a blocked read by closing the socket.
+				return;
+			}
+			logger("Error occurred while receiving socket message, enable debug to see more: " + ex);
+			if (debug) {
+				ex.printStackTrace();
 			}
 		}
 	}
