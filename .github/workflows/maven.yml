@@ -36,3 +36,24 @@ jobs:
 
       - name: Verify legacy Connector/J fallback TLS
         run: mvn -B -f SimpleAPI/pom.xml -Plegacy-mysql-tls-test -Dtest=MariaDbFallbackTlsTest test
+
+      # The cached build above can hide an artifact that no declared repository serves any more.
+      # Separate sources and an empty repository keep this independent of it.
+      # The time limit replaces connections that sat idle while the tests ran.
+      - name: Build from an empty dependency cache
+        run: |
+          set -euo pipefail
+          clean="$RUNNER_TEMP/clean-build"
+          mkdir -p "$clean/source"
+          git archive HEAD | tar -x -C "$clean/source"
+          mvn -B -f "$clean/source/SimpleAPI/pom.xml" -Dmaven.repo.local="$clean/repository" \
+            -Daether.connector.http.connectionMaxTtl=25 -Daether.connector.http.retryHandler.count=5 \
+            -Dsimpleapi.mqtt.broker=/usr/sbin/mosquitto package | tee "$clean/build.log"
+          # Sonatype retired this host. A POM that brings it back would only add failed lookups.
+          if grep -F 'oss.sonatype.org' "$clean/build.log"; then
+            echo "::error::The build still contacts the retired oss.sonatype.org repository"
+            exit 1
+          fi
+          test -s "$clean/source/SimpleAPI/target/SimpleAPI.jar"
+          test -s "$clean/source/SimpleAPI/target/SimpleAPI-shared.jar"
+          sha256sum "$clean"/source/SimpleAPI/target/SimpleAPI*.jar
