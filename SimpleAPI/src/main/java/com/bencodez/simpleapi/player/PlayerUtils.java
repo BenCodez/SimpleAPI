@@ -36,6 +36,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import lombok.Getter;
+import net.md_5.bungee.api.chat.BaseComponent;
 
 public class PlayerUtils {
 	@Getter
@@ -188,9 +189,11 @@ public class PlayerUtils {
 
 	public static IServerHandle loadHandle() {
 		try {
-			Class.forName("org.spigotmc.SpigotConfig");
+			// Look for the method SpigotHandle calls. Paper 26.4 has it, but no longer has
+			// org.spigotmc.SpigotConfig.
+			Class.forName("org.bukkit.entity.Player$Spigot").getMethod("sendMessage", BaseComponent[].class);
 			return new SpigotHandle();
-		} catch (Exception ex) {
+		} catch (ReflectiveOperationException | LinkageError ex) {
 			return serverHandle = new CraftBukkitHandle();
 		}
 	}
