@@ -15,8 +15,8 @@ The full shaded JAR is not a Java multi-release JAR or a JPMS module. It filters
 `META-INF/versions/**` and root `module-info.class`, which cannot supply valid
 alternate implementations or a usable module descriptor in this distribution.
 
-The shading step also excludes `org/checkerframework/**` and
-`org/jspecify/**` from the full JAR. These are annotation-only support
+The shading step also excludes `org/checkerframework/**`, `org/jspecify/**`,
+`org/jetbrains/annotations/**` and `org/intellij/lang/annotations/**` from the full JAR. These are annotation-only support
 packages, not implemented features, providers, or runtime entry points. Keep
 all API classes, Hikari/FoliaLib relocations, service descriptors, application
 resources, license notices, and other runtime metadata.
@@ -24,6 +24,9 @@ resources, license notices, and other runtime metadata.
 Shaded dependency `META-INF/maven/**/pom.xml` and `pom.properties` entries
 are excluded to avoid embedding duplicate build descriptions. This does *not*
 remove non-POM version or service resources needed at runtime.
+
+Classes are compiled without local variable tables. Only debuggers use them. Stack
+traces keep file names and line numbers.
 
 Do not turn on global `minimizeJar`; bytecode reachability analysis can omit
 reflection- and service-loaded APIs, Redis compatibility types, and platform

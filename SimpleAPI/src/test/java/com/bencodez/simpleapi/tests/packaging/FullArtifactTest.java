@@ -82,7 +82,9 @@ public class FullArtifactTest {
                     "The JDK-only TLS implementation must not package Bouncy Castle");
             assertFalse(output.stream().anyMatch(entry ->
                             entry.getName().startsWith("org/checkerframework/")
-                            || entry.getName().startsWith("org/jspecify/")),
+                            || entry.getName().startsWith("org/jspecify/")
+                            || entry.getName().startsWith("org/jetbrains/annotations/")
+                            || entry.getName().startsWith("org/intellij/lang/annotations/")),
                     "Compile-time annotation libraries must not be embedded");
             assertFalse(output.stream().anyMatch(entry -> entry.getName().equals("module-info.class")
                             || entry.getName().startsWith("META-INF/versions/")

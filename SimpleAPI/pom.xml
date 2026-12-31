@@ -58,6 +58,8 @@
                 <version>3.16.0</version>
                 <configuration>
                     <release>21</release>
+                    <!-- Stack traces keep file names and line numbers. Only debugger variable names are left out. -->
+                    <debuglevel>source,lines</debuglevel>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
@@ -160,6 +162,8 @@
                                              Keep the library APIs and all service descriptors. -->
                                         <exclude>org/checkerframework/**</exclude>
                                         <exclude>org/jspecify/**</exclude>
+                                        <exclude>org/intellij/lang/annotations/**</exclude>
+                                        <exclude>org/jetbrains/annotations/**</exclude>
                                         <!-- The shaded distribution is not a JPMS module.
                                              Keep non-POM runtime metadata and all licenses. -->
                                         <exclude>module-info.class</exclude>
