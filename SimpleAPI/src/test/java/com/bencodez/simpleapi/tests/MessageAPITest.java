@@ -11,10 +11,12 @@ import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import com.bencodez.simpleapi.messages.MessageAPI;
 
+import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.TextComponent;
 
 public class MessageAPITest {
@@ -108,15 +110,21 @@ public class MessageAPITest {
 	public void sendJson_ValidPlayerAndMessages() {
 		messages.add(new TextComponent("Hello"));
 		messages.add(new TextComponent("World"));
+		Player.Spigot spigot = Mockito.mock(Player.Spigot.class);
+		Mockito.when(player.spigot()).thenReturn(spigot);
 		MessageAPI.sendJson(player, messages);
-		// Add assertions to verify the behavior
+		ArgumentCaptor<BaseComponent> sent = ArgumentCaptor.forClass(BaseComponent.class);
+		Mockito.verify(spigot).sendMessage(sent.capture(), sent.capture(), sent.capture());
+		assertEquals("Hello\nWorld", BaseComponent.toPlainText(sent.getAllValues().toArray(new BaseComponent[0])));
 	}
 
 	@Test
 	public void sendJson_ValidPlayerAndMessage() {
 		TextComponent message = new TextComponent("Hello World");
+		Player.Spigot spigot = Mockito.mock(Player.Spigot.class);
+		Mockito.when(player.spigot()).thenReturn(spigot);
 		MessageAPI.sendJson(player, message);
-		// Add assertions to verify the behavior
+		Mockito.verify(spigot).sendMessage(message);
 	}
 
 	@Test
